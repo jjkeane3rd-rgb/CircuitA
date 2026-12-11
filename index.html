@@ -47,6 +47,8 @@ h2{font-size:18px;margin:0 0 8px;font-weight:600}
 .tools svg{width:24px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tools button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .mhint{font-size:14px;color:var(--mute);margin:0 0 6px;min-height:1.5em}
+.psc{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14.5px;margin:0 0 6px;cursor:pointer}.psc input{width:22px;height:22px;accent-color:var(--ink);margin:0;flex:none}
+ul.al .PR{grid-template-columns:minmax(3em,auto) minmax(0,1fr) auto auto}ul.al .PR .v{white-space:normal;text-align:left;line-height:1.35}ul.al .PR .v span{white-space:nowrap}
 .cwrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:auto;background:var(--bg)}
 #cv{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #cv text{font-family:"IBM Plex Mono",monospace;font-size:12px;fill:var(--ink)}
@@ -114,6 +116,7 @@ td{font-family:"IBM Plex Mono",monospace}
   <div class="main">
     <section aria-label="Schematic">
       <div class="tools" id="tools" role="group" aria-label="Tools"></div>
+      <label class="psc"><input type="checkbox" id="psc"> Passive sign convention: pair each part’s U and I arrows</label>
       <p class="mhint" id="mhint"></p>
       <div class="cwrap" id="cwrap">
         <div class="zoom"><button type="button" id="zo" aria-label="Zoom out">−</button><button type="button" id="zi" aria-label="Zoom in">+</button></div>
@@ -314,11 +317,19 @@ $('tools').innerHTML=TOOLS.map(([t,l])=>`<button type="button" data-t="${t}" ari
 
 // ---------- interaction
 function realSign(q){return q==null||q>=0?1:-1}
+function pairDir(p){const r=LAST.sol&&LAST.sol.res[p.uid];return r&&r.V!=null&&Math.abs(r.V)>1e-15?realSign(r.V):realSign(r&&r.I)}
+function pairUp(k,p){const u=st.arrU.find(a=>a.u===p.uid),is=st.arrI.filter(a=>a.k===k),d=u?u.d:is.length?is[0].d:pairDir(p);
+ if(!u)st.arrU.push({u:p.uid,d,n:nextArrow('U',st.arrU)});else u.d=d;
+ if(!is.length)st.arrI.push({k,d,n:nextArrow('I',st.arrI)});else is.forEach(a=>a.d=d)}
+function flipPart(k,p){const u=st.arrU.find(a=>a.u===p.uid),d=-(u?u.d:1);if(u)u.d=d;st.arrI.forEach(a=>{if(a.k===k)a.d=d})}
+function applyPSC(){for(const k in st.parts){const p=st.parts[k];if(p.k==='W')continue;if(st.arrU.some(a=>a.u===p.uid)||st.arrI.some(a=>a.k===k))pairUp(k,p)}}
 function removeRefs(uid){for(const k in st.parts){const p=st.parts[k];if(p.c&&p.c.u===uid)p.c=null;if(p.u&&p.u.u===uid)p.u=null}st.arrU=st.arrU.filter(a=>a.u!==uid)}
 function edgeTap(k){const t=st.tool,p=st.parts[k];st.selL=null;
  if(t==='edit'){st.sel=p?k:null;return}
  if(KIND[t]){if(p&&p.k===t){st.sel=k;return}snap();if(p)removeRefs(p.uid);st.arrI=st.arrI.filter(a=>a.k!==k||t==='W'||!p);
   st.parts[k]={uid:'u'+(st.seq++),k:t,name:KIND[t].p?nextName(KIND[t].p):'',...DEF[t],f:false,c:null,u:null};st.sel=t==='W'?null:k;return}
+ if(t==='Ia'&&st.psc&&p&&p.k!=='W'){snap();if(st.arrI.some(a=>a.k===k)||st.arrU.some(a=>a.u===p.uid)){const has=st.arrU.some(a=>a.u===p.uid)&&st.arrI.some(a=>a.k===k);if(has)flipPart(k,p);else pairUp(k,p)}else pairUp(k,p);return}
+ if(t==='Ua'&&st.psc&&p&&p.k!=='W'){snap();const has=st.arrU.some(a=>a.u===p.uid)&&st.arrI.some(a=>a.k===k);if(has)flipPart(k,p);else pairUp(k,p);return}
  if(t==='Ia'){if(!p){toast('Draw a wire or part there first');return}snap();const a=st.arrI.find(a=>a.k===k);if(a)a.d*=-1;else{const r=LAST.sol&&LAST.sol.res[p.uid];st.arrI.push({k,d:realSign(r&&r.I),n:nextArrow('I',st.arrI)})}return}
  if(t==='Ua'){if(!p||p.k==='W'){toast('Tap a part (not a wire) for a voltage arrow');return}snap();const a=st.arrU.find(a=>a.u===p.uid);if(a)a.d*=-1;else{const r=LAST.sol&&LAST.sol.res[p.uid];st.arrU.push({u:p.uid,d:realSign(r&&r.V),n:nextArrow('U',st.arrU)})}return}
  if(t==='erase'&&p){snap();removeRefs(p.uid);delete st.parts[k];st.arrI=st.arrI.filter(a=>a.k!==k);if(st.sel===k)st.sel=null}}
@@ -402,9 +413,15 @@ function renderAnswers(){const sol=LAST.sol;let s='';
  const deps=Object.values(st.parts).filter(p=>(p.k==='DV'||p.k==='DI')&&p.c&&p.c.u);
  $('ctrls').innerHTML=deps.length&&sol?`<h2 style="margin-top:12px">Controlling values</h2><ul class="al">${deps.map(p=>{const r=sol.res[p.c.u],v=r?(p.c.q==='V'?r.V:r.I):null,sg=p.c.r?-1:1;return `<li class="C"><b>${esc(p.c.n||'?')}</b><span class="v">${v==null?'—':eng(sg*v,p.c.q==='V'?'V':'A')}</span><span></span><span></span></li>`}).join('')}</ul>`:'';
  // arrows
- const li=[...st.arrI.map((a,i)=>{const p=st.parts[a.k],r=p&&sol&&sol.res[p.uid];return `<li class="I"><b>${esc(a.n)}</b><span class="v">${r&&r.I!=null?eng(a.d*r.I,'A'):'—'}</span><button type="button" data-fi="${i}">Flip</button><button type="button" data-xi="${i}" aria-label="Remove ${esc(a.n)}">✕</button></li>`}),
-  ...st.arrU.map((a,i)=>{const r=sol&&sol.res[a.u];return `<li class="U"><b>${esc(a.n)}</b><span class="v">${r&&r.V!=null?eng(a.d*r.V,'V'):'—'}</span><button type="button" data-fu="${i}">Flip</button><button type="button" data-xu="${i}" aria-label="Remove ${esc(a.n)}">✕</button></li>`})];
- $('arrows').innerHTML=li.length?`<h2 style="margin-top:12px">Your arrows</h2><ul class="al">${li.join('')}</ul>`:'';
+ const pairs=[];
+ if(st.psc)for(const k in st.parts){const p=st.parts[k];if(p.k==='W')continue;const u=st.arrU.find(a=>a.u===p.uid),ia=st.arrI.find(a=>a.k===k);if(!u||!ia)continue;const r=sol&&sol.res[p.uid];
+  const U=r&&r.V!=null?u.d*r.V:null,I=r&&r.I!=null?ia.d*r.I:null,P=U!=null&&I!=null?U*I:null;
+  pairs.push(`<li class="PR"><b>${esc(p.name)}</b><span class="v mono"><span style="color:var(--volt)">${esc(u.n)} = ${U==null?'—':eng(U,'V')}</span> · <span style="color:var(--cur)">${esc(ia.n)} = ${I==null?'—':eng(I,'A')}</span> · <span>P = ${P==null?'—':eng(P,'W')+(Math.abs(P)<1e-18?'':P>0?' (absorbed)':' (supplied)')}</span></span><button type="button" data-fp="${esc(k)}">Flip</button><button type="button" data-xp="${esc(k)}" aria-label="Remove ${esc(p.name)} arrows">✕</button></li>`)}
+ const paired=k=>st.psc&&st.parts[k]&&st.parts[k].k!=='W'&&st.arrU.some(a=>a.u===st.parts[k].uid);
+ const pairedU=uid=>{if(!st.psc)return false;const [k]=byUid(uid);return k&&st.arrI.some(a=>a.k===k)};
+ const li=[...pairs,...st.arrI.map((a,i)=>{if(paired(a.k))return '';const p=st.parts[a.k],r=p&&sol&&sol.res[p.uid];return `<li class="I"><b>${esc(a.n)}</b><span class="v">${r&&r.I!=null?eng(a.d*r.I,'A'):'—'}</span><button type="button" data-fi="${i}">Flip</button><button type="button" data-xi="${i}" aria-label="Remove ${esc(a.n)}">✕</button></li>`}),
+  ...st.arrU.map((a,i)=>{if(pairedU(a.u))return '';const r=sol&&sol.res[a.u];return `<li class="U"><b>${esc(a.n)}</b><span class="v">${r&&r.V!=null?eng(a.d*r.V,'V'):'—'}</span><button type="button" data-fu="${i}">Flip</button><button type="button" data-xu="${i}" aria-label="Remove ${esc(a.n)}">✕</button></li>`})];
+ const lis=li.filter(Boolean);$('arrows').innerHTML=lis.length?`<h2 style="margin-top:12px">Your arrows</h2>${pairs.length?'<p class="empty" style="font-size:13px;margin:0 0 4px">Each pair’s I arrow points into the + end of its U arrow, so P = U·I is the power absorbed (negative means supplied).</p>':''}<ul class="al">${lis.join('')}</ul>`:'';
  // table
  const rows=Object.entries(st.parts).filter(([,p])=>p.k!=='W').map(([k,p])=>{const r=sol&&sol.res[p.uid];const [[x1,y1],[x2,y2]]=ends(k),vert=x1===x2;
   const given=p.m==='none'?'—':p.m==='unk'?'unknown':valText(p);
@@ -420,7 +437,8 @@ $('pins').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
  if(b.id==='pin'){const a=$('pa').value,c=$('pb').value;if(a===c){toast('Pick two different points');return}snap();st.pins.push([a,c])}
  else if(b.dataset.unpin){snap();st.pins.splice(+b.dataset.unpin,1)}else if(b.dataset.swap){const q=st.pins[+b.dataset.swap];st.pins[+b.dataset.swap]=[q[1],q[0]]}all()});
 $('arrows').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;snap();
- if(d.fi)st.arrI[+d.fi].d*=-1;else if(d.xi)st.arrI.splice(+d.xi,1);else if(d.fu)st.arrU[+d.fu].d*=-1;else if(d.xu)st.arrU.splice(+d.xu,1);all()});
+ if(d.fp){const p=st.parts[d.fp];if(p)flipPart(d.fp,p)}else if(d.xp){const p=st.parts[d.xp];st.arrI=st.arrI.filter(a=>a.k!==d.xp);if(p)st.arrU=st.arrU.filter(a=>a.u!==p.uid)}
+ else if(d.fi)st.arrI[+d.fi].d*=-1;else if(d.xi)st.arrI.splice(+d.xi,1);else if(d.fu)st.arrU[+d.fu].d*=-1;else if(d.xu)st.arrU.splice(+d.xu,1);all()});
 $('disp').innerHTML=[['V','Voltage'],['A','Current'],['W','Power'],['Ω','Resistance']].map(([u,n])=>`<label>${n}<select data-u="${u}">${preOpts(u,true)}</select></label>`).join('');
 $('disp').addEventListener('change',e=>{const u=e.target.dataset.u;if(u){st.disp[u]=e.target.value;all()}});
 
@@ -462,6 +480,7 @@ $('exBtn').addEventListener('click',()=>{$('exSheet').classList.add('open');$('e
 $('exClose').addEventListener('click',()=>$('exSheet').classList.remove('open'));
 $('exSheet').addEventListener('click',e=>{if(e.target===$('exSheet'))$('exSheet').classList.remove('open')});
 $('newBtn').addEventListener('click',()=>{snap();Object.assign(st,{parts:{},labels:{},arrI:[],arrU:[],pins:[],note:'',sel:null,selL:null,tool:'R'});all();toast('Cleared. Undo brings it back.')});
+$('psc').addEventListener('change',e=>{snap();st.psc=e.target.checked;if(st.psc){applyPSC();toast('U and I arrows are now paired on each part')}all()});
 $('noteX').addEventListener('click',()=>{st.note='';all()});
 
 // ---------- render all
@@ -469,8 +488,8 @@ let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on'
 function refresh(){compute();draw();renderAnswers();save()}
 function all(){compute();draw();renderEditor();renderAnswers();
  document.querySelectorAll('#tools [data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===st.tool));
- $('mhint').textContent=HINT[st.tool]||'';$('note').hidden=!st.note;$('noteT').textContent=st.note;
- document.querySelectorAll('#disp select').forEach(s=>s.value=st.disp[s.dataset.u]);save()}
+ $('mhint').textContent=st.psc&&(st.tool==='Ia'||st.tool==='Ua')?'Tap a part to add a U and I arrow pair (current into the + end). Tap it again to flip both. On a wire you get a single I arrow.':HINT[st.tool]||'';$('note').hidden=!st.note;$('noteT').textContent=st.note;
+ document.querySelectorAll('#disp select').forEach(s=>s.value=st.disp[s.dataset.u]);$('psc').checked=!!st.psc;save()}
 let fresh=true;try{fresh=!localStorage.getItem('circuit-analyzer-v3')}catch(e){}
 if(fresh&&!Object.keys(st.parts).length){loadEx(EX[0]);undo=[]}
 all();

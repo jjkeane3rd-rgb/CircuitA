@@ -1,5 +1,5 @@
 // Offline support: keeps the app and its fonts on the phone after the first visit.
-const CACHE = 'circuits-v3';
+const CACHE = 'circuits-v4';
 const APP = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 

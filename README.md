@@ -29,6 +29,7 @@ Open it once while online. After that it works with no connection.
 - **Label:** tap dots to name points a, b, c…, then add V_ab under *Voltage between points*.
 - **I arrow / U arrow:** place signed current and voltage arrows. **Erase**, **Undo**, and **Examples** (basic circuits plus Chapter 2 problems).
 - Power in the table follows the passive sign convention (absorbed / supplied).
+- **Passive sign convention switch** (under the tools): U and I arrows on a part become a linked pair with the current pointing into the + end. Flipping one flips both, and each pair shows P = U·I (positive = absorbed, negative = supplied).
 
 ## Updating
 Upload a changed `index.html` to the repo the same way. The app picks up the new version the next time you open it with internet.
